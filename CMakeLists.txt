@@ -1,5 +1,28 @@
-cmake_minimum_required(VERSION 4.2)
+cmake_minimum_required(VERSION 3.8)
 project(Scheme_Pro LANGUAGES CXX)
 
 # TODO Subtask 0: configure C++23, libraries, include paths and the executable.
-message(FATAL_ERROR "Subtask 0: complete CMakeLists.txt before building")
+
+add_library(UTILITY
+    src/Exception.cpp
+    src/Frame.cpp
+    src/Datum.cpp
+)
+target_include_directories(UTILITY PUBLIC include)
+add_library(SCHEME_LIB
+    src/Reader.cpp
+    src/Analyzer.cpp
+    src/Evaluator.cpp
+    src/Expander.cpp
+)
+target_include_directories(SCHEME_LIB PUBLIC include)
+target_link_libraries(SCHEME_LIB PUBLIC UTILITY)
+add_executable(SCHEME_INT
+    src/main.cpp
+)
+
+add_executable(code
+    src/oj_main.cpp    
+)
+target_link_libraries(code PRIVATE SCHEME_LIB)
+target_link_libraries(SCHEME_INT PRIVATE SCHEME_LIB)

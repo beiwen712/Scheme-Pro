@@ -1,9 +1,14 @@
+#include "../include/Reader.h"
+#include "../include/Analyzer.h"
+#include "Exception.h"
 #include <iostream>
+#include <string>
+#include <numeric>
 
-int main()
-{
-    // TODO main interactive loop: connect Reader, Analyzer and Evaluation.
-    // After Subtask 5, expand each datum before analysis.
-    std::cerr << "TODO main interactive loop: not implemented\n";
-    return 1;
+using namespace Datum_Utility;
+
+
+int main() {
+   
+    return 0;
 }

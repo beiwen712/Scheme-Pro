@@ -8,6 +8,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <functional>
+namespace AST{ class ASTNodeBase;}
+namespace Frame{ struct Env;}
 namespace Datum_Utility
 {
     enum class Datum_Type
@@ -25,6 +28,13 @@ namespace Datum_Utility
         D_Closure,
         D_Void,
     };
+    struct Closure {
+        std::vector<std::string> params;
+        std::string rest_param = "";
+        std::shared_ptr<AST::ASTNodeBase> body;
+        std::shared_ptr<Frame::Env> env;
+    };
+    
     class DatumBase{
     public:
         Datum_Type type;
@@ -37,12 +47,17 @@ namespace Datum_Utility
     class Datum{
     public:
         std::shared_ptr<DatumBase> base;
+        Datum();
         Datum(DatumBase *);
         explicit Datum(std::shared_ptr<DatumBase>);
         Datum* operator->();
         Datum& operator*();
         Datum* get();
         [[nodiscard]]Datum_Type getType() const;
+    };
+    struct Primitive {
+        std::function<Datum(std::vector<Datum>&)> func; 
+        //?
     };
     template<typename T,Datum_Type D>
     struct DatumTemplate:DatumBase{
@@ -59,13 +74,15 @@ namespace Datum_Utility
     using RationalNumberDatum = DatumTemplate<std::pair<int,int>,Datum_Type::D_Rational>;
     using PairDatum = DatumTemplate<std::pair<Datum,Datum>,Datum_Type::D_Pair>;
 
+    using ClosureDatum = DatumTemplate<Closure, Datum_Type::D_Closure>;
+    using PrimitiveDatum = DatumTemplate<Primitive, Datum_Type::D_Primitive>;
     struct VoidDatum:DatumBase
     {
         VoidDatum():DatumBase(Datum_Type::D_Void){};
         void write(std::ostream&) const override;
     };
     // using VectorDatum = DatumTemplate<std::vector<Datum>,Datum_Type::D_vector>;
-
+ 
     struct NilDatum : DatumBase {
         NilDatum(const NilDatum&) = delete;
         NilDatum& operator=(const NilDatum&) = delete;

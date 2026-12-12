@@ -73,7 +73,14 @@ namespace Datum_Utility
         }
         out << ")";
     }
-
+    template<>
+    void PrimitiveDatum::write(std::ostream& out) const{
+        out << "#<procedure>";
+    }
+    template<>
+    void ClosureDatum::write(std::ostream& out) const{
+        out << "#<procedure>";
+    }
     void VoidDatum::write(std::ostream& out) const
     {
         out << "#<void>";
@@ -83,4 +90,6 @@ namespace Datum_Utility
     {
         out << "()";
     }
+
+
 }
