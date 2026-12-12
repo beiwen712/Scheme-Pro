@@ -5,6 +5,7 @@
 #include <ostream>
 #include <stdexcept>
 #include <utility>
+#include <numeric>
 
 using namespace Datum_Utility;
 
@@ -17,7 +18,7 @@ namespace {
     Datum make_rational(int64_t num, int64_t den) {
         if(den == 0) throw SchemeException::Evaluator_Error("Division by zero");
         if(den < 0) { num = -num, den = -den; }
-        int64_t g = std::__gcd(std::abs(num), den);
+        int64_t g = std::gcd(std::abs(num), den);
         num /= g; den /= g;
         if(den == 1) return Datum(std::make_shared<IntegerDatum>(static_cast<int>(num)));
         return Datum(std::make_shared<RationalNumberDatum>(std::make_pair(static_cast<int>(num), static_cast<int>(den))));
