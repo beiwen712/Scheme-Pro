@@ -26,3 +26,6 @@ add_executable(code
 )
 target_link_libraries(code PRIVATE SCHEME_LIB)
 target_link_libraries(SCHEME_INT PRIVATE SCHEME_LIB)
+set_target_properties(code PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
