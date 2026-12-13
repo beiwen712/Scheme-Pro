@@ -129,7 +129,7 @@ namespace Evaluator {
         // TODO Evaluation: evaluate an AST, including tail calls if implemented.
         EvalResult res = ast.eval(env, tail_position);
         while(std::holds_alternative<TailCall>(res.result)) {
-            auto& tc = std::get<TailCall>(res.result);
+            auto tc = std::get<TailCall>(res.result);
 
             auto proc = std::dynamic_pointer_cast<ProcedureDatum>(tc.procedure.base);
             if(!proc) throw SchemeException::Evaluator_Error("TailCall target is not a procedure");
@@ -145,7 +145,7 @@ namespace Evaluator {
         if(!proc) throw SchemeException::Evaluator_Error("Attempt to call non-procedure");
         EvalResult res = proc->apply(args, env);
         while(std::holds_alternative<TailCall>(res.result)) {
-            auto& tc = std::get<TailCall>(res.result);
+            auto tc = std::get<TailCall>(res.result);
             auto next_proc = std::dynamic_pointer_cast<ProcedureDatum>(tc.procedure.base);
             res = next_proc->apply(tc.arguments, *tc.environment);
         }
@@ -214,16 +214,22 @@ namespace Evaluator {
         add_prim("=", [num_cmp](const std::vector<Datum>& args) { return num_cmp(args, [](auto a, auto b) {return a == b;}); });
         add_prim("<", [num_cmp](const std::vector<Datum>& args) { return num_cmp(args, [](auto a, auto b) {return a < b;}); });
         add_prim(">", [num_cmp](const std::vector<Datum>& args) { return num_cmp(args, [](auto a, auto b) {return a > b;}); });
+        add_prim("<=", [num_cmp](const std::vector<Datum>& args) { return num_cmp(args, [](auto a, auto b) {return a <= b;}); });
+        add_prim(">=", [num_cmp](const std::vector<Datum>& args) { return num_cmp(args, [](auto a, auto b) {return a >= b;}); });
         
         add_prim("cons", [](const std::vector<Datum>& args) {
             return Datum(std::make_shared<PairDatum>(std::make_pair(args[0], args[1])));
         });
         add_prim("car", [](const std::vector<Datum>& args) {
+            if(args.size() != 1)
+                throw SchemeException::Evaluator_Error("car: artiy mismatch");
             if(args[0].getType() != Datum_Type::D_Pair) 
                 throw SchemeException::Evaluator_Error("car: not a pair");
             return std::dynamic_pointer_cast<PairDatum>(args[0].base)->value.first;
         });
         add_prim("cdr", [](const std::vector<Datum>& args) {
+            if(args.size() != 1)
+                throw SchemeException::Evaluator_Error("cdr: arity mismatch");
             if(args[0].getType() != Datum_Type::D_Pair) 
                 throw SchemeException::Evaluator_Error("cdr: not a pair");
             return std::dynamic_pointer_cast<PairDatum>(args[0].base)->value.second;
@@ -255,6 +261,20 @@ namespace Evaluator {
         } );
         add_prim("symbol?", [](const std::vector<Datum>& args) {
             return Datum(std::make_shared<BooleanDatum>(args[0].getType() == Datum_Type::D_Symbol));
+        } );
+        add_prim("list?", [](const std::vector<Datum>& args) {
+            if(args.size() != 1) throw SchemeException::Evaluator_Error("list?: arity mismatch");
+            Datum curr = args[0];
+            while(curr.getType() == Datum_Type::D_Pair) curr = std::dynamic_pointer_cast<PairDatum>(curr.base)->value.second;
+            return Datum(std::make_shared<BooleanDatum>(curr.getType() == Datum_Type::D_NIL));    
+        } );
+        add_prim("eq?", [](const std::vector<Datum>& args) {
+            if(args.size() != 2) throw SchemeException::Evaluator_Error("eq?: arity mismatch");
+            return Datum(std::make_shared<BooleanDatum>(is_equal(args[0], args[1]) || args[0].base == args[1].base));    
+        } );
+        add_prim("equal?", [](const std::vector<Datum>& args) {
+            if(args.size() != 2) throw SchemeException::Evaluator_Error("equal?: arity mismatch");
+            return Datum(std::make_shared<BooleanDatum>(is_equal(args[0], args[1])));    
         } );
         add_prim("write", [](const std::vector<Datum>& args) {
             args[0].base->write(std::cout);

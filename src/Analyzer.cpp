@@ -73,7 +73,7 @@ namespace Analyzer {
         }
         std::vector<std::string> all_params = param_names;
         if(!rest_name.empty()) all_params.push_back(rest_name);
-        Frame::CompileEnv child_env(&env, param_names);
+        Frame::CompileEnv child_env(&env, all_params);
         std::vector<AST::ASTNode> body_exprs;
         for(const auto& b : body_dats) {
             body_exprs.push_back(analyze(b, child_env));
@@ -292,7 +292,7 @@ namespace AST {
         return Evaluator::EvalResult(res);
     }
     Evaluator::EvalResult OrNode::eval(Frame::Env& env, bool tail_position) const {
-        if(exprs.empty()) return Evaluator::EvalResult(Datum(std::make_shared<BooleanDatum>(true)));
+        if(exprs.empty()) return Evaluator::EvalResult(Datum(std::make_shared<BooleanDatum>(false)));
         Datum res = std::get<Datum>(exprs[0]->eval(env, false).result);
         if(is_truthy(res)) return Evaluator::EvalResult(res);
         for(size_t i = 1; i < exprs.size(); ++i) {

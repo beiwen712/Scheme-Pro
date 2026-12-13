@@ -214,7 +214,7 @@ namespace Reader {
         } else if(c == '\\') {
             stream.get();
             int ch = stream.get();
-            if(ch != -1) throw std::runtime_error("EOF after #\\");
+            if(ch == -1) throw std::runtime_error("EOF after #\\");
             return Datum(std::make_shared<CharacterDatum>(static_cast<char>(ch)));
         } else {
             throw std::runtime_error("Unknown hash syntax");
