@@ -1,17 +1,23 @@
 # Scheme Pro：实现一个 Scheme 解释器
 
-本作业实现 [OurScheme.md](OurScheme.md) 定义的 Scheme 子集。
+> SJTU CS1965-01 2026Fall 第四次大作业
+> 
+> 本次大作业受启发于CS61A，预计验收时间12月25日，
+>
+> 本作业实现 [OurScheme.md](OurScheme.md) 定义的 Scheme 子集。
+
+> 助教已实现过所有程序，但是该项目还是不算完善（比如测试覆盖深度、OurScheme.md文档的完整性验证，因为是从无到有先实现然后写的readme等内容）
 
 建议先阅读 [Preview.md](Preview.md)，了解 S-expression、Pair、AST 和解释器。然后概览整个README，理解各阶段的目标和要求。
 **尤其是bonus，希望大家多多支持**
 
-单环节Test暂时不会上线，这是新项目，OJ数据基本很水，没有什么特别离谱的数据
+仓库在 [`test/`](test/README.md) 目录下提供了分阶段的 Python 自动化黑盒测试，用于开发过程中快速验证与调试（OJ 测评还会包含更完整的隐藏测试数据）。
 
 在开始代码前，请确保自己已先完成 **Subtask 0：CMake 构建**
 
 各阶段的详细语义、支持范围和错误边界以 [OurScheme.md](OurScheme.md) 为最终解释；非法输入及无法执行的操作应报错，虽然我们给出exception，但**不要求错误分类、特定异常子类或消息**。良好的错误报告可以增加诊断信息帮助调试，在CR时我会检查。
 
-代码实现共 80 分：Reader 20、Analyzer 20、Evaluation 20、交互循环 5、Expander 15；Subtask 0 是后续任务的构建前提，不单独计分。CodeReview 部分 25 分。Bonus 三选一，额外 5 分每个，封顶10分，可计入CodeReview部分，总分最高 **100** 不溢出。
+代码实现共 80 分：Reader 20、Analyzer 20、Evaluation 20、交互循环 5、Expander 15；Subtask 0 是后续任务的构建前提，不单独计分。CodeReview 部分 25 分。Bonus 四选一，额外 5 分每个，封顶10分，可计入CodeReview部分，总分最高 **100** 不溢出。
 
 ## 构建和起始代码
 
@@ -49,7 +55,7 @@ CMake 是全字符串编程，所有的命令对大小写不敏感，
 CMake 命令写成 `命令名(参数...)`；参数之间用空格或换行分隔，`#` 开始是行注释。下面是独立的示例，文件名只是示意，不属于本项目：
 
 ```cmake
-cmake_minimum_required(VERSION 4.2)
+cmake_minimum_required(VERSION 4.1.2)
 project(Example LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 98)
@@ -79,6 +85,15 @@ target_link_libraries(example_app PRIVATE example_lib)
 | `UTILITY` | 库 | `src/Exception.cpp`、`src/Frame.cpp`、`src/Datum.cpp` | 无其他项目库 |
 | `SCHEME_LIB` | 库 | `src/Reader.cpp`、`src/Analyzer.cpp`、`src/Evaluator.cpp`、`src/Expander.cpp` | `UTILITY` |
 | `SCHEME_INT` | 可执行程序 | `src/main.cpp` | `SCHEME_LIB` |
+| `code` | 可执行程序 | `src/oj_main.cpp` | `SCHEME_LIB` |
+
+`code`（`src/oj_main.cpp`）是项目用于 OJ 评测和分阶段验证的驱动入口（详见 [OurScheme：OJ 驱动](OurScheme.md#38-oj-驱动)），需通过以下属性配置使其输出到仓库根目录（`${CMAKE_SOURCE_DIR}`）：
+
+```cmake
+set_target_properties(code PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR})
+```
+
+> 注意：`src/oj_main.cpp` 会链接全部四个阶段的公开接口，因此在完成后续 Subtask 之前，请保留 `SCHEME_LIB` 中的起始占位源文件（`src/Reader.cpp`、`src/Analyzer.cpp`、`src/Evaluator.cpp`、`src/Expander.cpp`）及头文件中的公开函数签名，不要删改或移除，否则 `code` 将无法通过编译链接。
 
 配置库和程序能找到 `include` 下的头文件，并让使用 `SCHEME_LIB` 的其他目标也能包含项目头文件、链接所需实现。保持这些目标名称，便于后续编写自己的驱动；如果需要添加`.cpp` 时，也要把它加入对应目标
 
@@ -91,8 +106,8 @@ cmake -S . -B build
 cmake --build build
 ```
 > -S 指定源码目录，-B 指定生成目录（没有会创建）。两条命令都从仓库根目录执行；改了 `CMakeLists.txt` 后可重新执行配置。
-> `build` 是生成目录，不要把自己的源码放进去。Cmake存在的目的便是把可执行文件和库文件放在源码目录之外，避免污染源码目录
-配置和构建均应成功，生成 `SCHEME_INT`。在 Linux 或其他单配置生成器下运行 `./build/SCHEME_INT`；起始程序输出未实现提示并返回非零值是预期行为，不代表构建失败。
+> `build` 是生成目录，不要把自己的源码放进去。Cmake存在的目的便是把可执行文件和库文件放在源码目录之外，避免污染源码目录（`code` 是为满足 OJ 入口约定而特意输出到 `${CMAKE_SOURCE_DIR}` 的唯一构建产物）。
+配置和构建均应成功，生成 `./build/SCHEME_INT` 和根目录下的 `./code`。在 Linux 或其他单配置生成器下运行 `./build/SCHEME_INT`；起始程序输出未实现提示并返回非零值是预期行为，不代表构建失败。运行 `./code` 后输入 `READER`（并紧接一行空或测试输入）应能正常启动并进入相应模式（未实现的阶段会输出 `ERROR`）。
 
 ## Subtask 1 — Reader：字符流 → Datum（20 分）
 
@@ -150,7 +165,7 @@ cmake --build build
 - **闭包和调用：** lambda 创建捕获定义时环境的过程；
 - **数值：** 提供 `+ - * / = < > <= >=`，支持整数与精确有理数。
 - **列表与谓词：** 提供 `cons car cdr list pair? null? list? not boolean? number? symbol? eq? equal?`。
-- **输出：**提供 `display`、`write`、`newline`。`display` 输出字符串内容，`write` 输出可读表示；输出操作返回 Void。
+- **输出：**提供 `write`、`newline`。`write` 输出可读表示，`newline` 输出换行；输出操作返回 Void（`display` 不属于本作业要求）。
 
 过程参数、数字、相等性和其他运行时规则见 [OurScheme：Evaluator](OurScheme.md#subtask-3--evaluator在环境中求值-ast)。自行检查词法遮蔽、递归、闭包、数值运算和过程调用。
 
@@ -175,7 +190,63 @@ cmake --build build
 
 在 `src/main.cpp` 中创建编译期环境和全局运行时环境，循环读取、分析、求值并输出结果，直到输入结束。环境应跨输入保留：输入 `(define x 10)` 后，下一条 `(+ x 1)` 得到 `11`。对非 Void 结果调用 Datum 的 `write` 并换行。
 
-本阶段直接将 Reader 结果交给 Analyzer；第 5 阶段再加入长期存在的 Expander。宏定义若不产生表达式，则不分析或打印结果。表达式报错后循环应能处理后续输入；输入结束时正常退出。恢复范围见 [OurScheme：输出与错误恢复](OurScheme.md#37-输出与错误恢复)。
+本阶段直接将 Reader 结果交给 Analyzer；第 5 阶段再加入长期存在的 Expander。宏定义若不产生表达式，则不分析或打印结果。正常输出应写入 `std::cout`，错误诊断信息写入 `std::cerr`；表达式报错后循环应能继续处理后续输入，并在输入结束（EOF）时返回 `0` 正常退出。在重定向或管道等非交互输入模式下，请不要向 `std::cout` 输出启动欢迎语或带动态行号的提示符，以便自动化验证可靠解析输出。恢复范围见 [OurScheme：输出与错误恢复](OurScheme.md#37-输出与错误恢复)。
+
+### 必看：交互模式与非交互模式
+
+编写 `src/main.cpp` 的 REPL 时，程序可能面对**两种完全不同的标准输入来源**：
+1. **交互式终端（TTY）**：直接运行 `./build/SCHEME_INT`，由人从键盘逐行输入表达式；
+2. **非交互式输入（管道或文件重定向）**：例如 `./build/SCHEME_INT < test.scm`、`echo "(+ 1 2)" | ./build/SCHEME_INT`，或自动化测试 `python3 test/run_tests.py` 将 `.scm` 文件喂给解释器。
+
+#### 1. 为什么必须区分这两种模式？
+
+核心矛盾在于 **`input.peek()` 与提示符 `scheme> ` 的先后顺序**：
+- **在交互模式下**：`input.peek()`（底层调用 `std::istream::peek()`）在输入缓冲区为空时会**阻塞等待用户敲入下一行并按回车**（或按 EOF 快捷键结束输入：Linux/macOS 为 `Ctrl+D`，Windows 为 `Ctrl+Z` 后回车）。如果先调用 `input.peek()` 再打印 `scheme> `，终端上会一片空白，用户根本不知道程序正在等待输入。因此交互模式**必须先输出 `scheme> ` 并 `std::flush`，再去 `peek()`**。
+- **在非交互模式下**：如果也在检查 EOF 之前就打印 `scheme> `，当输入文件读到末尾（EOF）时，程序会多打印一个孤立的 `scheme> ` 再退出。因此非交互模式应**先判断 `input.peek() == -1` 是否到达 EOF**，确认还有剩余输入再打印提示符（或者干脆在非交互模式下不打印提示符；两种写法都兼容 `test/run_tests.py` 的自动提示符剥离逻辑）。
+
+#### 2. 跨平台原理与新概念（Windows vs. Linux/macOS）
+
+C++ 标准库本身没有提供“判断 `stdin` 是否连接在交互终端上”的接口，必须调用操作系统 API，而 Windows 与类 Unix（Linux/macOS）的头文件和函数名不同。这里涉及三个概念：
+
+| 概念 | 作用与说明 |
+|---|---|
+| 条件编译 `#ifdef _WIN32 ... #else ... #endif` | 预处理器在正式编译前根据宏定义决定保留哪一段代码。`_WIN32` 在 Windows（包括 64 位 Windows，无论 MSVC 还是 MinGW）下默认已定义，在 Linux/macOS 下未定义，从而一份源码可在不同平台编译通过。 |
+| `stdin` 与 `fileno` / `_fileno` | 操作系统用整数**文件描述符（fd）**标识打开的 I/O 流。`stdin`（来自 `<cstdio>`）是 C 标准输入流；`fileno(stdin)`（Windows 下为 `_fileno(stdin)`）用于取出其底层整数描述符。 |
+| `isatty` / `_isatty` | 名字源自 *is a teletype (terminal)*。传入文件描述符后，返回**非 `0`** 表示标准输入来自交互终端，返回 **`0`** 表示标准输入来自文件重定向或管道。Linux/macOS 需 `#include <unistd.h>`，Windows 需 `#include <io.h>`。 |
+
+#### 3. 参考代码
+
+你可以直接参考以下跨平台交互模式检测与提示符输出时机的写法：
+
+```cpp
+#include <cstdio>
+#include <iostream>
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+const bool interactive =
+#ifdef _WIN32
+    _isatty(_fileno(stdin)) != 0;
+#else
+    isatty(fileno(stdin)) != 0;
+#endif
+
+while (true) {
+    // 交互模式：先输出提示符并刷新，再等待 peek()
+    if (interactive) std::cout << "scheme> " << std::flush;
+    if (input.peek() == -1) break;
+    // 非交互模式：确认未到 EOF 再输出提示符（也可省略此行，非交互时不输出提示符）
+    if (!interactive) std::cout << "scheme> " << std::flush;
+
+    // 在这里继续完成读取（Reader）、分析（Analyzer）、求值（Evaluator）与输出/错误恢复逻辑
+}
+```
+
+> **提示：** 若输入文件末尾是未闭合括号等真正不完整的 datum（例如 `(1 2` 后直接 EOF），需要注意区分“纯空白/注释导致的正常结束”与“不完整表达式报错”；同时请保证测试脚本 `test/run_tests.py` 能收到正常结果在 `std::cout`、报错信息在 `std::cerr`、并在 EOF 时返回 `0`。
 
 **C++ hints：**
 
@@ -183,7 +254,7 @@ cmake --build build
 - `std::cout`、`std::cerr` 可分别输出结果和诊断，`std::flush` 可刷新提示。
 - 区分输入结束和读取不完整 datum；不要无条件吞掉错误。
 
-## Subtask 5 — Expander：派生形式和宏（20 分）
+## Subtask 5 — Expander：派生形式和宏（15 分）
 
 在 Analyzer 之前将派生语法转换成核心表达式。展开处理的是语法 datum，完成后把 Expander 接入交互循环。
 
@@ -208,9 +279,26 @@ cmake --build build
 - `std::optional` 可表达匹配失败或不产生表达式的结果。
 - `std::unique_ptr` 可持有 `Expander::Impl` 的状态。
 
-## Bonus — 三选一（10 分）
+## 自动化测试与调试
 
-完成其中一项即可获得 5 分，封顶10分。提交仓库时在main函数最上方注明选择。
+完成 Subtask 0 并编译出 `./code`（OJ 驱动）和 `./build/SCHEME_INT`（交互循环）后，可以按任务进度使用 Python 3 运行分阶段自动化测试：
+
+```sh
+python3 test/run_tests.py --stage reader -v                 # Subtask 1（走 ./code）
+python3 test/run_tests.py --stage analyzer -v               # Subtask 2（走 ./code）
+python3 test/run_tests.py --stage evaluator --driver oj -v  # 仅完成 Subtask 3 时可先走 ./code
+python3 test/run_tests.py --stage evaluator -v              # Subtask 3 + 4（默认测 SCHEME_INT）
+python3 test/run_tests.py --stage expander -v               # Subtask 5（接入 main.cpp 后默认测 SCHEME_INT；接入前可加 --driver oj）
+python3 test/run_tests.py -v                                # 全部 5 个阶段（含 integration）
+```
+
+详细用法、单用例手动复现方法与参数说明见 [test/README.md](test/README.md)。
+
+## Bonus — 四选一（10 分）
+
+完整完成其中一项即可获得 5 分，封顶10分。
+
+**提交仓库时在main函数最上方注明选择！**
 
 ### 选项 A：尾递归
 
@@ -232,8 +320,12 @@ valgrind --leak-check=full --show-leak-kinds=all ./build/SCHEME_INT < gc-test.sc
 ### 选项 C: Be A Contributor!
 这个项目由我重构，个人能力有限，但是大家学习了git！任何地方的理解、文稿、代码、编译、运行、调试、测试等问题都可以向我提出，如果确实出现错误，可以考虑向我提出并且向仓库正确提交PullRequest，每个正确发送且我确认收到的PR获得2分
 
+### 选项 D:How to Organize History Gracefully?
 
-Acknowledgement:
-Developed by 肖睿铭 [@albus](albus.xiao@sjtu.edu.cn)
+Git 提交历史的组织与管理，作为git主讲，我希望更多的人能将git融入自己的工作流；Keep your  commit history  reasonable and Try to explore the power of GIT.
 
-Thanks to ??????(wait and see!)
+
+### Acknowledgement:
+Developed by 2025级肖睿铭 [@albus](mailto:albus.xiao@sjtu.edu.cn)
+
+Thanks to 2026级宛建宇 [@SDY](mailto:purplecloud@sjtu.edu.cn) ,感谢他在第一轮实现过程中的积极反馈和谏言。

@@ -170,9 +170,128 @@ namespace Expander {
             Datum r = make_list(new_elems);
             return append_tail(r, new_tail);
         }
-        Datum expand_let(const Datum& d) {}
-        Datum expand_letrec(const Datum& d) {}
-        Datum expand_cond(const Datum& d) {}
+        Datum expand_let(const Datum& d) {
+            auto [elems, tail] = unlist(d);
+            if(tail.getType() != Datum_Type::D_NIL || elems.size() < 2)
+                throw SchemeException::Expander_Error("let: bad form");
+            auto [bindings, bt] = unlist(elems[1]);
+            if(bt.getType() != Datum_Type::D_NIL)
+                throw SchemeException::Expander_Error("let: bindings must be a proper list");
+            std::vector<Datum> params, inits;
+            for(auto& b : bindings) {
+                auto [be, btail] = unlist(b);
+                if(btail.getType() != Datum_Type::D_NIL || be.size() != 2)
+                    throw SchemeException::Expander_Error("let: bad binding");
+                if(!is_sym(be[0]))
+                    throw SchemeException::Expander_Error("let: binding name must be a symbol");
+                params.push_back(be[0]);
+                inits.push_back(be[1]);
+            }
+            std::vector<Datum> lambda_form;
+            lambda_form.push_back(make_sym("lambda"));
+            lambda_form.push_back(make_list(params));
+            for(size_t i = 2; i < elems.size(); ++i)    
+                lambda_form.push_back(elems[i]);
+            std::vector<Datum> call;
+            call.push_back(make_list(lambda_form));
+            for(auto& i : inits) call.push_back(i);
+            return expand(make_list(call));
+        }
+        Datum expand_letrec(const Datum& d) {
+            auto [elems, tail] = unlist(d);
+            if(tail.getType() != Datum_Type::D_NIL || elems.size() < 2)
+                throw SchemeException::Expander_Error("letrec: bad form");
+            auto [bindings, bt] = unlist(elems[1]);
+            if(bt.getType() != Datum_Type::D_NIL)
+                throw SchemeException::Expander_Error("letrec: bindings must be a proper list");
+            
+            std::vector<Datum> names, inits;
+            for(auto& b : bindings) {
+                auto [be, btail] = unlist(b);
+                if(btail.getType() != Datum_Type::D_NIL || be.size() != 2) 
+                    throw SchemeException::Expander_Error("letrec: bad binding");
+                if(!is_sym(be[0]))  
+                    throw SchemeException::Expander_Error("letrec: binding must be symbol");
+                names.push_back(be[0]);
+                inits.push_back(be[1]);
+            }
+
+            std::vector<Datum> let_bindings;
+            for(auto& n : names) 
+                let_bindings.push_back(make_list({n, make_bool(false)}));
+            
+            std::vector<Datum> let_body;
+            for(size_t i = 0; i < names.size(); ++i) 
+                let_body.push_back(make_list({make_sym("set!"), names[i], inits[i]}));
+            for(size_t i = 2; i < elems.size(); ++i)
+                let_body.push_back(elems[i]);
+            
+            std::vector<Datum> let_form;
+            let_form.push_back(make_sym("let"));
+            let_form.push_back(make_list(let_bindings));
+            for(auto& b : let_body) let_form.push_back(b);
+            return expand(make_list(let_form));
+        }
+        Datum expand_cond(const Datum& d) {
+            auto [elems, tail] = unlist(d);
+            if(tail.getType() != Datum_Type::D_NIL)
+                throw SchemeException::Expander_Error("cond: must be proper list");
+            if(elems.size() == 1)
+                return make_list({make_sym("if"), make_bool(false), make_bool(false)});
+            const Datum& first = elems[1];
+            if(first.getType() != Datum_Type::D_Pair) 
+                throw SchemeException::Expander_Error("cond: clause must be a list");
+            auto [ce, ct] = unlist(first);
+            if(ct.getType() != Datum_Type::D_NIL || ce.empty())
+                throw SchemeException::Expander_Error("cond: bad clause");
+            // else
+            if(is_sym_named(ce[0], "else")) {
+                if(elems.size() != 2)
+                    throw SchemeException::Expander_Error("cond: else must be a list");
+                if(ce.size() < 2)  
+                    throw SchemeException::Expander_Error("cond: else needs body");
+                std::vector<Datum> res;
+                res.push_back(make_sym("begin"));
+                for(size_t i = 1; i < ce.size(); ++i)
+                    res.push_back(ce[i]);
+                return expand(make_list(res));
+            }
+            std::vector<Datum> rest_form;
+            rest_form.push_back(make_sym("cond"));
+            for(size_t i = 2; i < elems.size(); ++i)
+                rest_form.push_back(elems[i]);
+            Datum rest = make_list(rest_form);
+            const Datum& test = ce[0];
+
+            if(ce.size() == 1) {
+                std::string tmp = gensym("cond_tmp");
+                Datum tmp_sym = make_sym(tmp);
+                return expand(make_list({
+                    make_sym("let"),
+                    make_list({make_list({tmp_sym, test})}),
+                    make_list({make_sym("if"), tmp_sym, rest})
+                }));
+            }
+
+            // =>
+            if(ce.size() == 3 && is_sym_named(ce[1], "=>")) {
+                std::string tmp = gensym("cond_tmp");
+                Datum tmp_sym = make_sym(tmp);
+                return expand(make_list({
+                    make_sym("let"),
+                    make_list({make_list({tmp_sym, test})}),
+                    make_list({make_sym("if"), tmp_sym,
+                               make_list({ce[2], tmp_sym}), rest})
+                }));
+            } 
+            std::vector<Datum> then_branch;
+            then_branch.push_back(make_sym("begin"));
+            for(size_t i = 1; i < ce.size(); ++i)
+                then_branch.push_back(ce[i]);
+            return expand(make_list({
+                make_sym("if"), test, make_list(then_branch), rest
+            }));
+        }
         Datum apply_macro(const Macro& m, const Datum& input) {
             
         }

@@ -1,8 +1,7 @@
 /build/
-/OJ/
-
+/.idea/
 /*.md
 !/README.md
 !/Preview.md
 !/OurScheme.md
-/test/
+code
