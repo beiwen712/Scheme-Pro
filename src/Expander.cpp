@@ -16,7 +16,7 @@ namespace {
     }
     Datum make_list(const std::vector<Datum>& elems) {
         Datum r = make_nil();
-        for(auto it = elems.begin(); it != elems.end(); ++it) {
+        for(auto it = elems.rbegin(); it != elems.rend(); ++it) {
             r = make_pair(*it, r);
         }
         return r;
@@ -49,7 +49,32 @@ namespace {
         return kw.count(s) > 0;
     }
     bool same_datum(const Datum& a, const Datum& b) {
-
+        if(a.getType() != b.getType()) return false;
+        switch(a.getType()) {
+            case Datum_Type::D_Integer:
+                return std::dynamic_pointer_cast<IntegerDatum>(a.base)->value ==
+                       std::dynamic_pointer_cast<IntegerDatum>(b.base)->value;
+            case Datum_Type::D_Boolean:
+                return std::dynamic_pointer_cast<BooleanDatum>(a.base)->value ==
+                       std::dynamic_pointer_cast<BooleanDatum>(b.base)->value;
+            case Datum_Type::D_Symbol:
+                return std::dynamic_pointer_cast<SymbolDatum>(a.base)->value ==
+                       std::dynamic_pointer_cast<SymbolDatum>(b.base)->value;
+            case Datum_Type::D_Character:
+                return std::dynamic_pointer_cast<CharacterDatum>(a.base)->value ==
+                       std::dynamic_pointer_cast<CharacterDatum>(b.base)->value;
+            case Datum_Type::D_String:
+                return std::dynamic_pointer_cast<StringDatum>(a.base)->value ==
+                       std::dynamic_pointer_cast<StringDatum>(b.base)->value;
+            case Datum_Type::D_NIL: return true;
+            case Datum_Type::D_Pair: {
+                auto pa = std::dynamic_pointer_cast<PairDatum>(a.base);
+                auto pb = std::dynamic_pointer_cast<PairDatum>(b.base);
+                return same_datum(pa->value.first, pb->value.first) &&
+                       same_datum(pa->value.second, pb->value.second);
+            }
+            default: return a.base == b.base;
+        }
     }
     Datum append_tail(Datum list, const Datum& tail) {
         if(tail.getType() == Datum_Type::D_NIL) return list;
@@ -83,7 +108,7 @@ namespace Expander {
             return base + "__g" + std::to_string(++gensym_counter);
         }
         // 顶层展开
-        std::optional<Datum> expand_top_leval(const Datum& d) {
+        std::optional<Datum> expand_top_level(const Datum& d) {
             if(d.getType() == Datum_Type::D_Pair) {
                 auto p = std::dynamic_pointer_cast<PairDatum>(d.base);
                 if(is_sym_named(p->value.first, "define-syntax")) {
@@ -261,6 +286,7 @@ namespace Expander {
             for(size_t i = 2; i < elems.size(); ++i)
                 rest_form.push_back(elems[i]);
             Datum rest = make_list(rest_form);
+
             const Datum& test = ce[0];
 
             if(ce.size() == 1) {
@@ -269,7 +295,7 @@ namespace Expander {
                 return expand(make_list({
                     make_sym("let"),
                     make_list({make_list({tmp_sym, test})}),
-                    make_list({make_sym("if"), tmp_sym, rest})
+                    make_list({make_sym("if"), tmp_sym, tmp_sym, rest})
                 }));
             }
 
@@ -292,8 +318,186 @@ namespace Expander {
                 make_sym("if"), test, make_list(then_branch), rest
             }));
         }
-        Datum apply_macro(const Macro& m, const Datum& input) {
+        // 模式匹配
+        using Bindings = std::unordered_map<std::string, Datum>;
+        void collect_pattern_vars(const Datum& pat, const Macro& m, std::unordered_set<std::string>& out) {
+            if(is_sym(pat)) {
+                const std::string& s = sym_name(pat);
+                if(s != "_" && s != "..." && !m.literals.count(s) && !is_keyword(s))
+                    out.insert(s);
+                return;
+            }
+            if(pat.getType() == Datum_Type::D_Pair) {
+                auto [pe, pt] = unlist(pat);
+                for(auto& e : pe) collect_pattern_vars(e, m, out);
+                if(pt.getType() != Datum_Type::D_NIL) collect_pattern_vars(pt, m, out);
+            }
+        }
+        bool match_pattern(const Datum& pat, const Datum& input, const Macro& m, Bindings& bindings) {
+            if(is_sym(pat)) {
+                const std::string& ps = sym_name(pat);
+                if(ps == "_") return true;
+                if(ps == "...") return false;
+                if(m.literals.count(ps)) return is_sym_named(input, ps);
+                if(is_keyword(ps)) return is_sym_named(input, ps);
+                auto it = bindings.find(ps);
+                if(it != bindings.end()) return same_datum(it->second, input);
+                bindings.insert_or_assign(ps, input);
+                return true;
+            }
+            if(pat.getType() == Datum_Type::D_NIL) 
+                return input.getType() == Datum_Type::D_NIL;
             
+            if(pat.getType() == Datum_Type::D_Pair) {
+                if(input.getType() != Datum_Type::D_Pair) return false;
+                auto [pe, pt] = unlist(pat);
+                int ell_pos = -1;
+                for(size_t i = 0; i < pe.size(); ++i) {
+                    if(is_sym_named(pe[i], "...")) { ell_pos = static_cast<int>(i) - 1; break; }
+                }
+                if(ell_pos < 0) {
+                    auto [ie, it_tail] = unlist(input);
+                    if(pt.getType() == Datum_Type::D_NIL) {
+                        if(it_tail.getType() != Datum_Type::D_NIL) return false;
+                        if(pe.size() != ie.size()) return false;
+                    } else {
+                        // pat 有尾巴，拆成 prefix + tail 来匹配
+                        if(ie.size() < pe.size()) return false;
+                        size_t prefix = pe.size();
+
+                        Datum input_rest = make_nil();
+
+                        std::vector<Datum> rest_elems;
+                        for(size_t i = 0; i < prefix; ++i) {
+                            rest_elems.push_back(ie[i]);
+                        }
+                        input_rest = make_list(rest_elems);
+                        input_rest = append_tail(input_rest, it_tail);
+                        //匹配 pt
+                        if(!match_pattern(pt, input_rest, m, bindings)) return false;
+                        for(size_t i = 0; i < prefix; ++i)
+                            if(!match_pattern(pe[i], ie[i], m, bindings)) return false;
+                        return true;
+                    }
+                    for(size_t i = 0; i < pe.size(); ++i)
+                        if(!match_pattern(pe[i], ie[i], m, bindings)) return false;
+                    return true;
+                } else {
+                    // 有ellipsis
+                    if(pt.getType() != Datum_Type::D_NIL)
+                        return false; //不支持 ellipsis + dotted tail
+                    auto [ie, it_tail] = unlist(input);
+                    if(it_tail.getType() != Datum_Type::D_NIL) 
+                        return false;
+                    size_t prefix_len = static_cast<size_t>(ell_pos);
+                    size_t suffix_len = pe.size() - (static_cast<size_t>(ell_pos) + 2);
+                    if(ie.size() < prefix_len + suffix_len) return false;
+
+                    for(size_t i = 0; i < prefix_len; ++i)
+                        if(!match_pattern(pe[i], ie[i], m, bindings)) return false;
+                    for(size_t i = 0; i < suffix_len; ++i)
+                        if(!match_pattern(pe[ell_pos + 2 + i], ie[ie.size() - suffix_len + i], m, bindings)) return false;
+                    size_t n_repeat = ie.size() - prefix_len - suffix_len;
+                    std::unordered_set<std::string> ell_vars;
+                    collect_pattern_vars(pe[ell_pos], m, ell_vars);
+                    std::unordered_map<std::string, std::vector<Datum>> collected;
+                    for(auto& v : ell_vars) collected[v] = {};
+                    for(size_t k = 0; k < n_repeat; ++k) {
+                        Bindings local;
+                        if(!match_pattern(pe[ell_pos], ie[prefix_len + k], m, local))
+                            return false;
+                        for(auto& v : ell_vars) {
+                            auto it = local.find(v);
+                            if(it == local.end()) return false;
+                            collected[v].push_back(it->second);
+                        }
+                    }
+                    for(auto& [v, lst] : collected) 
+                        bindings.insert_or_assign("__ell__" + v, make_list(lst));
+                    return true;
+                }
+            }
+            return same_datum(pat, input);
+        }
+        // 模板实例化
+        Datum instantiate(const Datum& templ, const Macro& m, const Bindings& bindings, std::unordered_map<std::string, std::string>& intro_map) {
+            if(is_sym(templ)) {
+                const std::string& s = sym_name(templ);
+                auto it = bindings.find(s);
+                if(it != bindings.end()) return it->second;
+                if(bindings.count("__ell__" + s))
+                    throw SchemeException::Expander_Error("ellipsis variable used outside ellipsis");
+                if(is_keyword(s) || m.literals.count(s)) return templ;
+
+                auto im = intro_map.find(s);
+                if(im == intro_map.end()) {
+                    std::string fresh = gensym(s);
+                    intro_map[s] = fresh;
+                    aliases[fresh] = s;
+                    im = intro_map.find(s);
+                }
+                return make_sym(im->second);
+            }
+
+            if(templ.getType() == Datum_Type::D_Pair) {
+                auto [te, tt] = unlist(templ);
+                int ell_pos = -1;
+                for(size_t i = 0; i < te.size(); ++i) {
+                    if(is_sym_named(te[i], "...")) { ell_pos = static_cast<int>(i) - 1; break; }
+                }
+                if(ell_pos < 0) {
+                    std::vector<Datum> out;
+                    for(auto& e : te) out.push_back(instantiate(e, m, bindings, intro_map));
+                    Datum tail_val = (tt.getType() == Datum_Type::D_NIL) ? make_nil() : instantiate(tt, m, bindings, intro_map);
+                    Datum r = make_list(out);
+                    return append_tail(r, tail_val);
+                }
+
+                size_t prefix_len = static_cast<int>(ell_pos);
+                size_t suffix_len = te.size() - (static_cast<int>(ell_pos) + 2);
+                std::unordered_set<std::string> ell_vars;
+                collect_pattern_vars(te[ell_pos], m, ell_vars);
+                
+                size_t n_repeat = 0;
+                bool first = true;
+                for(auto& v : ell_vars) {
+                    auto it = bindings.find("__ell__" + v);
+                    if(it == bindings.end()) continue;
+                    auto [items, t] = unlist(it->second);
+                    if(first) { n_repeat = items.size(); first = false; }
+                    else n_repeat = std::min(n_repeat, items.size());
+                }
+
+                std::vector<Datum> out;
+                for(size_t i = 0; i < prefix_len; ++i) 
+                    out.push_back(instantiate(te[i], m, bindings, intro_map));
+                for(size_t k = 0; k < n_repeat; ++k) {
+                    Bindings local = bindings;
+                    for(auto& v : ell_vars) {
+                        auto it = bindings.find("__ell__" + v);
+                        if(it == bindings.end()) continue;
+                        auto [items, t] = unlist(it->second);
+                        local.insert_or_assign(v, items[k]);
+                    }
+                    out.push_back(instantiate(te[ell_pos], m, local, intro_map));
+                }
+                for(size_t i = 0; i < suffix_len; ++i) 
+                    out.push_back(instantiate(te[ell_pos + 2 + i], m, bindings, intro_map));
+                Datum tail_val = (tt.getType() == Datum_Type::D_NIL) ? make_nil() : instantiate(tt, m, bindings, intro_map);
+                Datum r = make_list(out);
+                return append_tail(r, tail_val);
+            }
+            return templ;
+        }
+        Datum apply_macro(const Macro& m, const Datum& input) {
+            for(const auto& rule : m.rules) {
+                Bindings bindings;
+                if(match_pattern(rule.pattern, input, m, bindings)) {
+                    std::unordered_map<std::string, std::string> intro_map;
+                    return instantiate(rule.templ, m, bindings, intro_map);
+                }
+            }
+            throw SchemeException::Expander_Error("syntax-rules: no matching pattern");
         }
     };
     
@@ -304,15 +508,18 @@ namespace Expander {
     Expander& Expander::operator=(Expander&&) noexcept = default;
 
     std::optional<Datum_Utility::Datum>
-    Expander::expand_top_level(const Datum_Utility::Datum&)
+    Expander::expand_top_level(const Datum_Utility::Datum& d)
     {
+        return impl_->expand_top_level(d);
         // TODO Expander: use impl_ to expand one datum or record a macro definition.
-        throw SchemeException::Expander_Error("Expander implementation is incomplete");
+        // throw SchemeException::Expander_Error("Expander implementation is incomplete");
     }
 
-    void Expander::register_aliases(Frame::CompileEnv&) const
+    void Expander::register_aliases(Frame::CompileEnv& env) const
     {
+        for(auto& [intro, orig] : impl_->aliases) 
+            env.add_alias(intro, orig);
         // TODO Expander: register definition-site aliases from impl_ in the compile environment.
-        throw SchemeException::Expander_Error("Expander alias registration is incomplete");
+        // throw SchemeException::Expander_Error("Expander alias registration is incomplete");
     }
 }

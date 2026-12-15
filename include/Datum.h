@@ -47,7 +47,7 @@ namespace Datum_Utility
     class Datum{
     public:
         std::shared_ptr<DatumBase> base;
-        Datum();
+        Datum() = delete;
         Datum(DatumBase *);
         explicit Datum(std::shared_ptr<DatumBase>);
         Datum* operator->();

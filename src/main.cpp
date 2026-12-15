@@ -1,5 +1,6 @@
 #include "../include/Reader.h"
 #include "../include/Analyzer.h"
+#include "../include/Expander.h"
 #include "Exception.h"
 #include <iostream>
 #include <string>
@@ -24,6 +25,7 @@ int main() {
     Frame::CompileEnv compile_env;
     auto global_env = Evaluator::make_global_environment(compile_env);
 
+    Expander::Expander expander;
     Reader::CharStream input(std::cin);
     while(true) {
         std::cout << "> " << std::flush;
@@ -42,7 +44,14 @@ int main() {
             continue;
         }
         try{
-            auto ast = Analyzer::analyze(datum, compile_env);
+            auto expanded = expander.expand_top_level(datum);
+            expander.register_aliases(compile_env);
+            if(!expanded) {
+                std::cout << "\n";
+                continue;
+            }
+            // (*expanded).base->write(std::cout);
+            auto ast = Analyzer::analyze(*expanded, compile_env);
             auto value = Evaluator::evaluate(*ast.get(), *global_env, true);
 
             if(value.getType() != Datum_Type::D_Void) {
