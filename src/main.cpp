@@ -36,7 +36,7 @@ int main() {
         try{
             datum = Reader::read_datum(input);
         } catch(const std::exception& e) {
-            std::cout << "Reader error: " <<e.what() << "\n";
+            std::cerr << "ERROR\n";
             int c;
             while((c = input.get()) != -1 && c != '\n') {}
             continue;
