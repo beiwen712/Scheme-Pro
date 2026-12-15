@@ -23,6 +23,9 @@ namespace Analyzer {
             res.push_back(pair->value.first);
             list = pair->value.second;
         }
+        if(list.getType() != Datum_Type::D_NIL) {
+            throw SchemeException::Analyzer_Error("proper list required");
+        }
         return res;
         //Scheme 的列表是 pair 嵌套
     }
@@ -59,7 +62,7 @@ namespace Analyzer {
         if(param_datum.getType() == Datum_Type::D_Symbol) {
             rest_name = std::dynamic_pointer_cast<SymbolDatum>(param_datum.base)->value;
         } else if(param_datum.getType() != Datum_Type::D_NIL) {
-            throw SchemeException::Evaluator_Error("Invalid parameter list");
+            throw SchemeException::Analyzer_Error("Invalid parameter list");
         }
 
         for(const auto& name : param_names) {
@@ -129,7 +132,9 @@ namespace Analyzer {
                     } else {
                         throw SchemeException::Analyzer_Error("define target must be a symbol");
                     }
-                        
+                    if(env.resolve(name) != std::make_pair(-1, -1))
+                        throw SchemeException::Analyzer_Error("the name is duplicated");
+
                     env.add(name);
 
                     try{
@@ -139,6 +144,9 @@ namespace Analyzer {
                             std::vector<Datum> body(args.begin() + 1, args.end());
                             val_node = analyze_lambda_body(param_datum, body, env);
                         } else if(args[0].getType() == Datum_Type::D_Symbol) {
+                            if(args.size() > 2) {
+                                throw SchemeException::Analyzer_Error("define expects name and value");
+                            }
                             val_node = analyze(args[1], env);    
                         } 
                         return AST::ASTNode(std::make_shared<AST::DefineNode>(name, val_node));
@@ -151,7 +159,7 @@ namespace Analyzer {
                 // lambda
                 if(kw == "lambda") {
                     if(args.size() < 2) throw SchemeException::Analyzer_Error("lambda expects params and body");
-                    if(args[0].getType() != Datum_Type::D_Pair && args[0].getType() != Datum_Type::D_NIL) 
+                    if(args[0].getType() != Datum_Type::D_Pair && args[0].getType() != Datum_Type::D_NIL && args[0].getType() != Datum_Type::D_Symbol) 
                         throw SchemeException::Analyzer_Error("lambda params must be a list");
                     Datum param_datum = args[0];
                     std::vector<Datum> body(args.begin() + 1, args.end());

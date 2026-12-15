@@ -15,11 +15,17 @@ namespace {
         throw std::logic_error("TODO Evaluation: evaluator is not implemented");
     }
     
+    const int64_t kIntMin = -2147483648LL;
+    const int64_t kIntMax = 2147483647LL;
     Datum make_rational(int64_t num, int64_t den) {
         if(den == 0) throw SchemeException::Evaluator_Error("Division by zero");
         if(den < 0) { num = -num, den = -den; }
         int64_t g = std::gcd(std::abs(num), den);
         num /= g; den /= g;
+        if(num < kIntMin || num > kIntMax)
+            throw SchemeException::Evaluator_Error("Integer overflow: numerator out of range");
+        if(den < 0 || den > kIntMax)
+            throw SchemeException::Evaluator_Error("Integer overflow: denominator out of range");
         if(den == 1) return Datum(std::make_shared<IntegerDatum>(static_cast<int>(num)));
         return Datum(std::make_shared<RationalNumberDatum>(std::make_pair(static_cast<int>(num), static_cast<int>(den))));
     }
@@ -66,6 +72,27 @@ namespace {
             case Datum_Type::D_NIL: return true;
             default: return a.base == b.base;
         }
+    }
+    bool is_eq(const Datum& a, const Datum &b) {
+        if(a.getType() == b.getType()) {
+            switch(a.getType()) {
+                case Datum_Type::D_Integer:
+                    return std::dynamic_pointer_cast<IntegerDatum>(a.base)->value ==
+                           std::dynamic_pointer_cast<IntegerDatum>(b.base)->value;
+                case Datum_Type::D_Rational:
+                    return std::dynamic_pointer_cast<RationalNumberDatum>(a.base)->value ==
+                           std::dynamic_pointer_cast<RationalNumberDatum>(b.base)->value;
+                case Datum_Type::D_Boolean:
+                    return std::dynamic_pointer_cast<BooleanDatum>(a.base)->value ==
+                           std::dynamic_pointer_cast<BooleanDatum>(b.base)->value;
+                case Datum_Type::D_Symbol:
+                    return std::dynamic_pointer_cast<SymbolDatum>(a.base)->value ==
+                           std::dynamic_pointer_cast<SymbolDatum>(b.base)->value;
+                default:
+                    break;
+            }
+        }
+        return a.base == b.base;
     }
 }
 
@@ -172,6 +199,8 @@ namespace Evaluator {
         });
 
         add_prim("-", [](const std::vector<Datum>& args) {
+            if(args.empty()) 
+                throw SchemeException::Evaluator_Error("-: arity mismatch");
             auto [n, d] = get_ratio(args[0]);
             if(args.size() == 1) return make_rational(-n, d);
             for(size_t i = 1; i < args.size(); ++i) {
@@ -193,6 +222,8 @@ namespace Evaluator {
         });
 
         add_prim("/", [](const std::vector<Datum>& args) {
+            if(args.empty()) 
+                throw SchemeException::Evaluator_Error("/: arity mismatch");
             auto [n, d] = get_ratio(args[0]);
             if(args.size() == 1) return make_rational(d, n);
             for(size_t i = 1; i < args.size(); ++i) {
@@ -204,6 +235,8 @@ namespace Evaluator {
         });
 
         auto num_cmp = [](const std::vector<Datum>& args, auto cmp) {
+            if(args.size() < 2) 
+                throw SchemeException::Evaluator_Error("comparison: expects at least 2 arguments");
             for(size_t i = 0; i < args.size() - 1; ++i) {
                 auto [n1, d1] = get_ratio(args[i]);
                 auto [n2, d2] = get_ratio(args[i + 1]);
@@ -218,6 +251,8 @@ namespace Evaluator {
         add_prim(">=", [num_cmp](const std::vector<Datum>& args) { return num_cmp(args, [](auto a, auto b) {return a >= b;}); });
         
         add_prim("cons", [](const std::vector<Datum>& args) {
+            if(args.size() != 2)
+                throw SchemeException::Evaluator_Error("cons: expects exactly 2 arguments");
             return Datum(std::make_shared<PairDatum>(std::make_pair(args[0], args[1])));
         });
         add_prim("car", [](const std::vector<Datum>& args) {
@@ -270,17 +305,21 @@ namespace Evaluator {
         } );
         add_prim("eq?", [](const std::vector<Datum>& args) {
             if(args.size() != 2) throw SchemeException::Evaluator_Error("eq?: arity mismatch");
-            return Datum(std::make_shared<BooleanDatum>(is_equal(args[0], args[1]) || args[0].base == args[1].base));    
+            return Datum(std::make_shared<BooleanDatum>(is_eq(args[0], args[1])));    
         } );
         add_prim("equal?", [](const std::vector<Datum>& args) {
             if(args.size() != 2) throw SchemeException::Evaluator_Error("equal?: arity mismatch");
             return Datum(std::make_shared<BooleanDatum>(is_equal(args[0], args[1])));    
         } );
         add_prim("write", [](const std::vector<Datum>& args) {
+            if(args.size() != 1) 
+                throw SchemeException::Evaluator_Error("write expects exactly 1 arity");
             args[0].base->write(std::cout);
             return Datum(std::make_shared<VoidDatum>());    
         } );
         add_prim("newline", [](const std::vector<Datum>& args) {
+            if(args.size() != 0)
+                throw SchemeException::Evaluator_Error("newline expects no arity");
             std::cout << "\n";
             return Datum(std::make_shared<VoidDatum>());    
         } );

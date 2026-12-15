@@ -2,6 +2,7 @@
 #include "Exception.h"
 
 #include <stdexcept>
+#include <numeric>
 
 namespace Lexer {
     bool validSymbol(const std::string& symbol)
@@ -82,7 +83,8 @@ namespace Lexer {
 
         //1. 解析前缀
         if(number.size() >= 2 && number[0] == '#') {
-            char profix = std::tolower(static_cast<unsigned char>(number[1]));
+            // char profix = std::tolower(static_cast<unsigned char>(number[1]));
+            char profix = number[1];
             if(profix == 'b') radix = 2;
             else if(profix == 'o') radix = 8;
             else if(profix == 'd') radix = 10;
@@ -98,16 +100,16 @@ namespace Lexer {
         }
         if(pos >= number.size()) return std::nullopt;
         //3. 辅助函数
-        auto parse_int = [&](const std::string& str) -> std::optional<int> {
+        auto parse_int = [&](const std::string& str) -> std::optional<long long> {
             if(str.empty()) return std::nullopt;
-            int val = 0;
+            long long val = 0;
             for(char ch : str) {
                 if(!digit_check(radix, ch)) return std::nullopt;
                 int digit = 0;
                 if(ch >= '0' && ch <= '9') digit = ch - '0';
                 else if(ch >= 'a' && ch <= 'f') digit = ch - 'a' + 10;
                 else if(ch >= 'A' && ch <= 'F') digit = ch - 'A' + 10;
-                if(val > (2147483647 - digit) / radix) return std::nullopt;
+                if(val > (2147483648LL - digit) / radix) return std::nullopt;
                 val = val * radix + digit; 
             } 
             return val;
@@ -120,14 +122,22 @@ namespace Lexer {
             auto numerator = parse_int(num_str);
             auto denominator = parse_int(den_str);
             if(!numerator || !denominator || *denominator == 0) return std::nullopt;
-            int num_val = is_negative ? -*numerator : *numerator;
-            return std::make_pair(num_val, *denominator);
+            if(*denominator > 2147483647LL) return std::nullopt;
+            long long num_val = is_negative ? -*numerator : *numerator;
+            long long g = std::gcd(std::abs(num_val), *denominator);
+            long long num = num_val / g, den = *denominator / g;
+            if(num < -2147483648LL || num > 2147483647LL || den > 2147483747LL) return std::nullopt;
+            if(den == 1) return static_cast<int>(num);
+            return std::make_pair(static_cast<int>(num), static_cast<int>(den));
         } else {
             std::string num_str = number.substr(pos);
             auto numerator = parse_int(num_str);
             if(!numerator) return std::nullopt;
-            int num_val = is_negative ? -*numerator : *numerator;
-            return num_val;
+            long long num_val = is_negative ? -*numerator : *numerator;
+            if(num_val >= -2147483648LL && num_val <= 2147483647LL)
+                return static_cast<int>(num_val);
+            else   
+                return std::nullopt;
         }
     }
 }
@@ -326,13 +336,19 @@ namespace Reader {
             //4. #
             //5. 数字或符号
             std::string token = read_token(stream);
+            
             if(token.empty()) {
                 throw std::runtime_error("Empty token");
             }
             if(token == "#t") return Datum(std::make_shared<BooleanDatum>(true));
             if(token == "#f") return Datum(std::make_shared<BooleanDatum>(false));
-            if (token.length() == 3 && token[0] == '#' && token[1] == '\\') {
+            if(token.length() == 3 && token[0] == '#' && token[1] == '\\') {
                 return Datum(std::make_shared<CharacterDatum>(token[2]));
+            }
+            if(token.length() == 2 && token[0] == '#' && token[1] == '\\') {
+                int ch = stream.get();
+                if(ch == -1) throw std::runtime_error("EOF after #\\");
+                return Datum(std::make_shared<CharacterDatum>(static_cast<char>(ch)));
             }
             auto num_opt = Lexer::validNumber(token);
             if(num_opt.has_value()) {
