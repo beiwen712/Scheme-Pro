@@ -113,7 +113,7 @@ namespace Expander {
                 auto p = std::dynamic_pointer_cast<PairDatum>(d.base);
                 if(is_sym_named(p->value.first, "define-syntax")) {
                     if(!definition_section_open)
-                        throw SchemeException::Expander_Error("define-syntax atfer first expression");
+                        throw SchemeException::Expander_Error("define-syntax after first expression");
                     handle_define_syntax(d); //?
                     return std::nullopt;
                 }
@@ -132,10 +132,15 @@ namespace Expander {
             auto [se, st] = unlist(elems[2]);
             if(st.getType() != Datum_Type::D_NIL || se.size() < 2 || !is_sym_named(se[0], "syntax-rules"))
                 throw SchemeException::Expander_Error("define-syntax: expected syntax-rules");
-            if(se[1].getType() != Datum_Type::D_NIL)
+            if(se[1].getType() != Datum_Type::D_Pair && se[1].getType() != Datum_Type::D_NIL) {
                 throw SchemeException::Expander_Error("define-rules: literals must be a list");
-            Macro m;
+            }
+                
             auto [lit_e, lit_t] = unlist(se[1]);
+            if(lit_t.getType() != Datum_Type::D_NIL)
+                throw SchemeException::Expander_Error("define-rules: literals must be proper list");
+            Macro m;
+            m.literals.insert(macro_name);
             for(auto& lit : lit_e) {
                 if(!is_sym(lit))
                     throw SchemeException::Expander_Error("syntax-rules: literal must be symbol");
@@ -319,7 +324,13 @@ namespace Expander {
             }));
         }
         // 模式匹配
-        using Bindings = std::unordered_map<std::string, Datum>;
+        struct Binding {
+            bool is_ell = false;
+            Datum val = Datum(NilAccessor::nil_datum());
+            std::vector<Binding> elems;
+            // Binding(Datum val_) : val(val_) {}
+        };
+        using Bindings = std::unordered_map<std::string, Binding>;
         void collect_pattern_vars(const Datum& pat, const Macro& m, std::unordered_set<std::string>& out) {
             if(is_sym(pat)) {
                 const std::string& s = sym_name(pat);
@@ -341,8 +352,12 @@ namespace Expander {
                 if(m.literals.count(ps)) return is_sym_named(input, ps);
                 if(is_keyword(ps)) return is_sym_named(input, ps);
                 auto it = bindings.find(ps);
-                if(it != bindings.end()) return same_datum(it->second, input);
-                bindings.insert_or_assign(ps, input);
+                if(it != bindings.end()) {
+                    if(it->second.is_ell) return false;
+                    return same_datum(it->second.val, input);
+                }
+                Binding b; b.val = input;
+                bindings.insert_or_assign(ps, std::move(b));
                 return true;
             }
             if(pat.getType() == Datum_Type::D_NIL) 
@@ -368,7 +383,7 @@ namespace Expander {
                         Datum input_rest = make_nil();
 
                         std::vector<Datum> rest_elems;
-                        for(size_t i = 0; i < prefix; ++i) {
+                        for(size_t i = prefix; i < ie.size(); ++i) {
                             rest_elems.push_back(ie[i]);
                         }
                         input_rest = make_list(rest_elems);
@@ -400,20 +415,26 @@ namespace Expander {
                     size_t n_repeat = ie.size() - prefix_len - suffix_len;
                     std::unordered_set<std::string> ell_vars;
                     collect_pattern_vars(pe[ell_pos], m, ell_vars);
-                    std::unordered_map<std::string, std::vector<Datum>> collected;
-                    for(auto& v : ell_vars) collected[v] = {};
+                    // std::unordered_map<std::string, std::vector<Datum>> collected;
+                    // for(auto& v : ell_vars) collected[v] = {};
                     for(size_t k = 0; k < n_repeat; ++k) {
                         Bindings local;
                         if(!match_pattern(pe[ell_pos], ie[prefix_len + k], m, local))
                             return false;
-                        for(auto& v : ell_vars) {
-                            auto it = local.find(v);
-                            if(it == local.end()) return false;
-                            collected[v].push_back(it->second);
+                        for(auto& [v, b] : local) {
+                            Binding& dst = bindings[v];
+                            if(!dst.is_ell) { dst.is_ell = true; dst.elems.clear(); }
+                            dst.elems.push_back(b);
                         }
                     }
-                    for(auto& [v, lst] : collected) 
-                        bindings.insert_or_assign("__ell__" + v, make_list(lst));
+                    if(n_repeat == 0) {
+                        for(auto& v : ell_vars) {
+                            if(bindings.find(v) == bindings.end()) {
+                                Binding b; b.val = make_nil(); b.is_ell = true;
+                                bindings.insert_or_assign(v, std::move(b));
+                            }
+                        }
+                    }
                     return true;
                 }
             }
@@ -424,9 +445,11 @@ namespace Expander {
             if(is_sym(templ)) {
                 const std::string& s = sym_name(templ);
                 auto it = bindings.find(s);
-                if(it != bindings.end()) return it->second;
-                if(bindings.count("__ell__" + s))
-                    throw SchemeException::Expander_Error("ellipsis variable used outside ellipsis");
+                if(it != bindings.end()) {
+                    if(it->second.is_ell)
+                        throw SchemeException::Expander_Error("epllipsis var used at wrong depth: " + s);
+                    return it->second.val;
+                }
                 if(is_keyword(s) || m.literals.count(s)) return templ;
 
                 auto im = intro_map.find(s);
@@ -461,11 +484,13 @@ namespace Expander {
                 size_t n_repeat = 0;
                 bool first = true;
                 for(auto& v : ell_vars) {
-                    auto it = bindings.find("__ell__" + v);
+                    auto it = bindings.find(v);
                     if(it == bindings.end()) continue;
-                    auto [items, t] = unlist(it->second);
-                    if(first) { n_repeat = items.size(); first = false; }
-                    else n_repeat = std::min(n_repeat, items.size());
+                    if(!it->second.is_ell)
+                        throw SchemeException::Expander_Error("ellipsis depth mismatch: " + v);
+                    
+                    if(first) { n_repeat = it->second.elems.size(); first = false; }
+                    else n_repeat = std::min(n_repeat, it->second.elems.size());
                 }
 
                 std::vector<Datum> out;
@@ -474,10 +499,9 @@ namespace Expander {
                 for(size_t k = 0; k < n_repeat; ++k) {
                     Bindings local = bindings;
                     for(auto& v : ell_vars) {
-                        auto it = bindings.find("__ell__" + v);
+                        auto it = bindings.find(v);
                         if(it == bindings.end()) continue;
-                        auto [items, t] = unlist(it->second);
-                        local.insert_or_assign(v, items[k]);
+                        local.insert_or_assign(v, it->second.elems[k]);
                     }
                     out.push_back(instantiate(te[ell_pos], m, local, intro_map));
                 }

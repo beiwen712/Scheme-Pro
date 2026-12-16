@@ -113,7 +113,8 @@ namespace {
                     write_error();
                 }
             }
-        } catch (const std::exception&) {
+        } catch (const std::exception& e) {
+            std::cerr << e.what() << "\n";
             write_error();
         }
     }

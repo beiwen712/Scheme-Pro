@@ -249,7 +249,17 @@ namespace Reader {
 
                 int after_dot = stream.peek();
                 if(after_dot != -1 && !Lexer::CharSets::is_delimiter(static_cast<char>(after_dot))) {
-                    throw std::runtime_error("Invalid symbol starting with dot");
+                    std::string token = ".";
+                    while(true) {
+                        int cc = stream.peek();
+                        if(cc == -1 || Lexer::CharSets::is_delimiter(static_cast<char>(cc))) break;
+                        token.push_back(static_cast<char>(stream.get()));
+                    }
+                    if(Lexer::validSymbol(token)) {
+                        elements.push_back(Datum(std::make_shared<SymbolDatum>(token)));
+                        continue;
+                    }
+                    throw std::runtime_error("Invalid symbol: " + token);
                 }
                 skip_whitespace_and_comments(stream);
                 int next_c = stream.peek();

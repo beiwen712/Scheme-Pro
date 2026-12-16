@@ -50,17 +50,17 @@ int main() {
                 std::cout << "\n";
                 continue;
             }
-            // (*expanded).base->write(std::cout);
+            
+            // (*expanded).base->write(std::cerr);
             auto ast = Analyzer::analyze(*expanded, compile_env);
             auto value = Evaluator::evaluate(*ast.get(), *global_env, true);
-
             if(value.getType() != Datum_Type::D_Void) {
                 value.base->write(std::cout);
                 std::cout << "\n";
             }
         } catch(const std::exception& e) {
-            std::cerr << "ERROR\n"; 
-            // std::cout << "Error: " << e.what() << "\n";
+            // std::cerr << "ERROR\n"; 
+            std::cerr << "Error: " << e.what() << "\n";
         }
     }
     return 0;

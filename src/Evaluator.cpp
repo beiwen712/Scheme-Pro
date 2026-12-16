@@ -156,8 +156,8 @@ namespace Evaluator {
         // TODO Evaluation: evaluate an AST, including tail calls if implemented.
         EvalResult res = ast.eval(env, tail_position);
         while(std::holds_alternative<TailCall>(res.result)) {
+            
             auto tc = std::get<TailCall>(res.result);
-
             auto proc = std::dynamic_pointer_cast<ProcedureDatum>(tc.procedure.base);
             if(!proc) throw SchemeException::Evaluator_Error("TailCall target is not a procedure");
             res = proc->apply(tc.arguments, *tc.environment);

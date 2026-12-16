@@ -290,25 +290,19 @@ namespace AST {
     }
     Evaluator::EvalResult AndNode::eval(Frame::Env& env, bool tail_position) const {
         if(exprs.empty()) return Evaluator::EvalResult(Datum(std::make_shared<BooleanDatum>(true)));
-        Datum res = std::get<Datum>(exprs[0]->eval(env, false).result);
-        if(!is_truthy(res)) return Evaluator::EvalResult(res);
-        for(size_t i = 1; i < exprs.size(); ++i) {
-            auto r = exprs[i]->eval(env, i == exprs.size() - 1 && tail_position);
-            res = std::get<Datum>(r.result);
-            if(!is_truthy(res)) return Evaluator::EvalResult(res);
+        for(size_t i = 0; i + 1 < exprs.size(); ++i) {
+            Datum val = std::get<Datum>(exprs[i]->eval(env, false).result);
+            if(!is_truthy(val)) return Evaluator::EvalResult(val);
         }
-        return Evaluator::EvalResult(res);
+        return exprs.back()->eval(env, tail_position);
     }
     Evaluator::EvalResult OrNode::eval(Frame::Env& env, bool tail_position) const {
         if(exprs.empty()) return Evaluator::EvalResult(Datum(std::make_shared<BooleanDatum>(false)));
-        Datum res = std::get<Datum>(exprs[0]->eval(env, false).result);
-        if(is_truthy(res)) return Evaluator::EvalResult(res);
-        for(size_t i = 1; i < exprs.size(); ++i) {
-            auto r = exprs[i]->eval(env, i == exprs.size() - 1 && tail_position);
-            res = std::get<Datum>(r.result);
-            if(is_truthy(res)) return Evaluator::EvalResult(res);
+        for(size_t i = 0; i + 1 < exprs.size(); ++i) {
+            Datum val = std::get<Datum>(exprs[i]->eval(env, false).result);
+            if(is_truthy(val)) return Evaluator::EvalResult(val);
         }
-        return Evaluator::EvalResult(res);
+        return exprs.back()->eval(env, tail_position);
     }
     Evaluator::EvalResult CallNode::eval(Frame::Env& env, bool tail_position) const {
         auto op_res = op->eval(env, false);
